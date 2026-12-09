@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Budget Tracker</title>
+<meta name="description" content="Track expenses, paychecks, monthly budgets and savings goals. Works offline; data stays on your device.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171d" media="(prefers-color-scheme: dark)">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7385; --border: #e2e5eb;
+    --accent: #2f6fed; --danger: #d64545; --good: #1f9d55; --warn: #c98a0b; --save: #7a4ee0;
+    --shadow: 0 6px 24px rgba(20, 30, 60, .14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1d2129; --text: #e6e9ef; --muted: #9098a8; --border: #2c323d;
+            --accent: #5b8cff; --danger: #ef6b6b; --good: #4cc982; --warn: #e8b23a; --save: #a689ff;
+            --shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         background: var(--bg); color: var(--text); overflow-x: clip; }
+  button, input, select { font: inherit; font-size: 16px; color: var(--text); }
+  input, select { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); min-height: 44px; }
+  button { cursor: pointer; min-height: 44px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .danger { color: var(--danger); }
+  .ghost { border-style: dashed; color: var(--accent); width: 100%; }
+  [hidden] { display: none !important; }
+
+  /* Header */
+  .top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent);
+         backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+         padding: calc(env(safe-area-inset-top) + 12px) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+         display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .top h1 { font-size: 1.6rem; line-height: 1.1; margin: 0; }
+  .monthnav { display: flex; align-items: center; gap: 2px; }
+  .monthnav button { border: none; background: none; font-size: 1.4rem; width: 44px; padding: 0; color: var(--accent); }
+  .monthnav span { font-weight: 600; white-space: nowrap; min-width: 8.5em; text-align: center; }
+
+  main { max-width: 720px; margin: 0 auto; padding: 4px max(16px, env(safe-area-inset-right)) calc(170px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  h2 { font-size: 1.05rem; margin: 18px 0 8px; }
+  .muted { color: var(--muted); }
+  .small { font-size: .85rem; }
+
+  /* Summary */
+  .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+  .stat .label { font-size: .8rem; color: var(--muted); }
+  .stat .value { font-size: clamp(1.25rem, 5.5vw, 1.6rem); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .v-income { color: var(--good); } .v-save { color: var(--save); } .neg { color: var(--danger); }
+  @media (min-width: 560px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row-between select { width: auto; max-width: 55%; }
+
+  /* Lists */
+  .list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 10px 6px 10px 14px; border-bottom: 1px solid var(--border); }
+  .item:last-child { border-bottom: none; }
+  .item .main { flex: 1; }
+  .item .sub { font-size: .8rem; color: var(--muted); }
+  .amt { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .amt.income { color: var(--good); } .amt.saving { color: var(--save); }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: .85rem;
+          background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .pill.income { background: color-mix(in srgb, var(--good) 18%, transparent); }
+  .pill.saving { background: color-mix(in srgb, var(--save) 18%, transparent); }
+  .del { border: none; background: none; color: var(--muted); width: 44px; padding: 0; }
+  .del:hover { color: var(--danger); }
+  .empty { color: var(--muted); text-align: center; padding: 28px 16px; }
+
+  /* Bars */
+  .bar { height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 20%, transparent); overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--good); transition: width .4s ease; }
+  .bar.warn i { background: var(--warn); } .bar.over i { background: var(--danger); } .bar.goal i { background: var(--save); }
+  .budget-row { display: block; width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--border); border-radius: 0; padding: 12px 14px; background: none; }
+  .budget-row:last-child { border-bottom: none; }
+
+  .goal h3 { margin: 0; font-size: 1.1rem; }
+  .goal .nums { font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .goal .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .goal .actions button { flex: 1; }
+  .goal.done { border-color: var(--good); }
+
+  /* Settings */
+  .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .setting input[type=checkbox] { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .banner { display: flex; gap: 10px; align-items: flex-start; background: color-mix(in srgb, var(--accent) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 14px; padding: 12px 6px 12px 14px; margin-bottom: 14px; font-size: .92rem; }
+  .banner p { margin: 0; flex: 1; }
+
+  /* Bottom tabs */
+  .tabs { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr);
+          background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+          border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+  .tabs a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 6px; font-size: .72rem;
+            color: var(--muted); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+  .tabs a svg { width: 24px; height: 24px; }
+  .tabs a[aria-current=page] { color: var(--accent); font-weight: 600; }
+
+  /* Floating button + long-press menu */
+  .fab { position: fixed; z-index: 30; right: max(18px, env(safe-area-inset-right)); bottom: calc(78px + env(safe-area-inset-bottom));
+         width: 62px; height: 62px; border-radius: 50%; border: none; background: var(--accent); color: #fff; box-shadow: var(--shadow);
+         font-size: 2rem; line-height: 1; padding: 0; display: grid; place-items: center;
+         -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent;
+         transition: transform .2s ease; }
+  .fab svg { width: 28px; height: 28px; transition: transform .2s ease; }
+  .fab::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid var(--accent); opacity: 0; transform: scale(.85); }
+  .fab.pressing { transform: scale(.94); }
+  .fab.pressing::after { animation: ring .45s linear forwards; }
+  .fab.open svg { transform: rotate(45deg); }
+  @keyframes ring { to { opacity: .6; transform: scale(1.12); } }
+
+  .menu { position: fixed; inset: 0; z-index: 20; background: rgba(10, 14, 24, .45); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .menu ul { list-style: none; margin: 0; padding: 0; position: absolute; right: max(22px, env(safe-area-inset-right));
+             bottom: calc(154px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+  .mi { display: flex; align-items: center; gap: 12px; border: none; background: none; padding: 0; color: #fff; font-weight: 600;
+        opacity: 0; transform: translateY(16px) scale(.9); animation: pop .22s ease forwards; animation-delay: calc(var(--i) * 35ms); }
+  .mi .lbl { background: var(--card); color: var(--text); padding: 7px 12px; border-radius: 8px; box-shadow: var(--shadow); }
+  .mi .ic { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
+  .mi .ic svg { width: 24px; height: 24px; }
+  .mi.hot .ic, .mi:hover .ic { background: var(--accent); color: #fff; }
+  @keyframes pop { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .mi { animation: none; opacity: 1; transform: none; } .fab, .fab svg, .bar i { transition: none; } .fab.pressing::after { animation: none; opacity: .6; } }
+
+  /* Sheet */
+  dialog { border: none; padding: 0; background: transparent; max-width: 520px; width: 100%; margin: auto auto 0; }
+  dialog::backdrop { background: rgba(10, 14, 24, .45); }
+  .sheet { background: var(--card); color: var(--text); border-radius: 18px 18px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
+  @media (min-width: 560px) { dialog { margin: auto; } .sheet { border-radius: 18px; } }
+  .sheet h3 { margin: 0 0 12px; font-size: 1.2rem; }
+  .sheet label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
+  .sheet label > input, .sheet label > select { margin-top: 4px; }
+  .sheet .actions { display: flex; gap: 8px; margin-top: 6px; }
+  .sheet .actions button { flex: 1; }
+  .error { color: var(--danger); font-size: .85rem; margin: 0 0 8px; min-height: 1.2em; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+  .seg label { margin: 0; }
+  .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; }
+  .seg span { display: block; text-align: center; padding: 10px; color: var(--muted); font-size: .95rem; cursor: pointer; }
+  .seg input:checked + span { background: var(--accent); color: #fff; font-weight: 600; }
+  .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+  /* Toast */
+  .toast { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(152px + env(safe-area-inset-bottom));
+           max-width: min(92vw, 460px); background: var(--text); color: var(--bg); border-radius: 12px; padding: 10px 8px 10px 14px;
+           display: flex; gap: 10px; align-items: center; box-shadow: var(--shadow); font-size: .92rem; }
+  .toast button { background: none; border: none; color: var(--accent); font-weight: 700; min-height: 36px; filter: brightness(1.3); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1 id="title">Home</h1>
+  <div class="monthnav" id="monthnav">
+    <button id="prev" aria-label="Previous month">‹</button>
+    <span id="month-label"></span>
+    <button id="next" aria-label="Next month">›</button>
+  </div>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section class="view" id="v-home">
+    <div class="banner" id="install-banner" hidden>
+      <p id="install-text"></p>
+      <button class="del" id="install-dismiss" aria-label="Dismiss">✕</button>
+    </div>
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div class="label">Income</div><div class="value v-income" id="s-income"></div></div>
+        <div class="stat"><div class="label">Spent</div><div class="value" id="s-spent"></div></div>
+        <div class="stat"><div class="label">Saved to goals</div><div class="value v-save" id="s-saved"></div></div>
+        <div class="stat"><div class="label">Left over</div><div class="value" id="s-left"></div></div>
+      </div>
+      <div class="small muted" id="filtered-line" hidden></div>
+    </div>
+    <div class="row-between">
+      <h2>Entries</h2>
+      <select id="filter" aria-label="Filter by category"></select>
+    </div>
+    <ul class="list" id="rows"></ul>
+  </section>
+
+  <!-- BUDGET -->
+  <section class="view" id="v-budget" hidden>
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div class="label">Budgeted</div><div class="value" id="b-total"></div></div>
+        <div class="stat"><div class="label">Spent in budgets</div><div class="value" id="b-spent"></div></div>
+        <div class="stat"><div class="label">Remaining</div><div class="value" id="b-left"></div></div>
+        <div class="stat"><div class="label">Income this month</div><div class="value v-income" id="b-income"></div></div>
+      </div>
+      <div class="bar" id="b-bar"><i></i></div>
+      <div class="small muted" id="b-note" style="margin-top:8px"></div>
+    </div>
+    <h2>Category budgets</h2>
+    <div class="list" id="budget-list"></div>
+    <div id="unbudgeted"></div>
+    <p><button class="ghost" id="add-budget">+ Set a category budget</button></p>
+  </section>
+
+  <!-- GOALS -->
+  <section class="view" id="v-goals" hidden>
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div class="label">Saved across goals</div><div class="value v-save" id="g-saved"></div></div>
+        <div class="stat"><div class="label">Still to save</div><div class="value" id="g-left"></div></div>
+      </div>
+    </div>
+    <div id="goal-list"></div>
+    <p><button class="ghost" id="add-goal">+ New savings goal</button></p>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="view" id="v-settings" hidden>
+    <div class="card">
+      <h2 style="margin-top:0">Notifications</h2>
+      <p class="small muted" id="n-status" style="margin:0"></p>
+      <div class="btns">
+        <button class="primary" id="n-enable">Turn on notifications</button>
+        <button id="n-test">Send a test</button>
+      </div>
+      <div style="margin-top:12px">
+        <label class="setting"><span>Budget alerts <span class="small muted">(80% and 100% of a category)</span></span><input type="checkbox" id="opt-budget"></label>
+        <label class="setting"><span>Goal milestones <span class="small muted">(halfway and reached)</span></span><input type="checkbox" id="opt-goal"></label>
+        <p class="small muted" style="margin:4px 0 8px">Alerts fire when something happens in the app, such as an expense that pushes a budget over its limit. This app has no server, so it can't send a notification while it's fully closed.</p>
+        <label class="setting"><span>Check-in reminder <span class="small muted">(nothing logged in 3+ days)</span></span><input type="checkbox" id="opt-remind"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Saving your data</h2>
+      <p class="small" style="margin:0">Every change saves on this device the moment you make it. Nothing is sent anywhere.</p>
+      <p class="small muted" id="storage-status"></p>
+      <div class="btns">
+        <button id="export">Export backup</button>
+        <button type="button" id="import-btn">Import backup</button>
+        <input type="file" id="import" accept="application/json,.json" hidden aria-label="Backup file">
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Install on iPhone</h2>
+      <ol class="small" style="margin:0;padding-left:1.2em">
+        <li>Open this page in Safari.</li>
+        <li>Tap the Share button, then <b>Add to Home Screen</b>.</li>
+        <li>Open <b>Budget</b> from your Home Screen, then turn on notifications above.</li>
+      </ol>
+      <p class="small muted" id="install-state"></p>
+    </div>
+    <p class="small muted">Tip: tap the + button to add an expense. Press and hold it for paycheck, budget and goal options.</p>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Pages">
+  <a href="#home" data-v="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+  <a href="#budget" data-v="budget"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Budget</a>
+  <a href="#goals" data-v="goals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>Goals</a>
+  <a href="#settings" data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a>
+</nav>
+
+<div class="menu" id="menu" hidden>
+  <ul role="menu" aria-label="Add">
+    <li><button class="mi" role="menuitem" data-act="goal" style="--i:4"><span class="lbl">New goal</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg></span></button></li>
+    <li id="mi-save-li"><button class="mi" role="menuitem" data-act="save" style="--i:3"><span class="lbl">Add to a goal</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></span></button></li>
+    <li><button class="mi" role="menuitem" data-act="budget" style="--i:2"><span class="lbl">Set a budget</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9h-9z"/></svg></span></button></li>
+    <li><button class="mi" role="menuitem" data-act="income" style="--i:1"><span class="lbl">Paycheck</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span></button></li>
+    <li><button class="mi" role="menuitem" data-act="expense" style="--i:0"><span class="lbl">Expense</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span></button></li>
+  </ul>
+</div>
+<button class="fab" id="fab" aria-label="Add expense. Press and hold for more options" aria-haspopup="menu" aria-expanded="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+</button>
+
+<dialog id="sheet"><form class="sheet" id="sheet-form" novalidate></form></dialog>
+<div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button id="toast-act" hidden></button></div>
+
+<script>
+{
+  // ---------- Storage ----------
+  const KEY = 'expense-tracker.v1';   // entries (same key as the first version, so old data still loads)
+  const KEY2 = 'budget-app.v1';       // budgets, goals, settings
+  const EXP_CATS = ['Groceries', 'Rent', 'Transport', 'Dining', 'Utilities', 'Entertainment', 'Health', 'Other'];
+  const INC_CATS = ['Paycheck', 'Bonus', 'Side income', 'Other income'];
+  const DEFAULT_SETTINGS = { notify: false, budgetAlerts: true, goalAlerts: true, remind: true, fired: {}, lastRemind: '', installDismissed: false, hintShown: false };
+
+  const read = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; } catch { return fb; } };
+  const validEntry = e => e && typeof e.id === 'string' && Number.isInteger(e.cents) && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && typeof e.category === 'string';
+  let entries = (Array.isArray(read(KEY, [])) ? read(KEY, []) : []).filter(validEntry);
+  let state = read(KEY2, {}) || {};
+  state = { budgets: state.budgets || {}, goals: Array.isArray(state.goals) ? state.goals : [], settings: { ...DEFAULT_SETTINGS, ...(state.settings || {}) } };
+  const S = state.settings;
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(entries)); localStorage.setItem(KEY2, JSON.stringify(state)); }
+    catch { toast('Could not save. Storage is full or blocked in this browser.'); }
+  }
+
+  // ---------- Helpers ----------
+  const $ = s => document.querySelector(s);
+  const fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+  const money = c => fmt.format(c / 100);
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const today = () => ymd(new Date());
+  const parseDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d || 1); };
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const typeOf = e => e.type || 'expense';
+  const sum = list => list.reduce((s, e) => s + e.cents, 0);
+  const toCents = v => { const n = parseFloat(v); return n > 0 ? Math.round(n * 100) : 0; };
+  const monthLabel = m => parseDate(m + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const goalById = id => state.goals.find(g => g.id === id);
+  const goalSaved = id => sum(entries.filter(e => typeOf(e) === 'saving' && e.goalId === id));
+  const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  function cats(type) {
+    const set = new Set(type === 'income' ? INC_CATS : EXP_CATS);
+    entries.forEach(e => { if (typeOf(e) === type) set.add(e.category); });
+    if (type === 'expense') Object.keys(state.budgets).forEach(c => set.add(c));
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }
+  const matchCat = (type, name) => cats(type).find(c => c.toLowerCase() === name.toLowerCase()) || name;
+
+  // ---------- Month + routing ----------
+  let month = today().slice(0, 7);
+  function shiftMonth(n) { const d = parseDate(month + '-01'); d.setMonth(d.getMonth() + n); month = ymd(d).slice(0, 7); render(); }
+  $('#prev').onclick = () => shiftMonth(-1);
+  $('#next').onclick = () => shiftMonth(1);
+
+  const VIEWS = { home: 'Home', budget: 'Budget', goals: 'Savings goals', settings: 'Settings' };
+  const currentView = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : 'home');
+  function route() {
+    const v = currentView();
+    for (const k in VIEWS) $('#v-' + k).hidden = k !== v;
+    document.querySelectorAll('.tabs a').forEach(a => a.dataset.v === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    $('#title').textContent = VIEWS[v];
+    $('#monthnav').hidden = !(v === 'home' || v === 'budget');
+    render();
+    scrollTo(0, 0);
+  }
+  addEventListener('hashchange', route);
+
+  // ---------- Rendering ----------
+  function monthStats(m) {
+    const inM = entries.filter(e => e.date.startsWith(m));
+    const by = t => inM.filter(e => typeOf(e) === t);
+    return { inM, income: sum(by('income')), spent: sum(by('expense')), saved: sum(by('saving')) };
+  }
+
+  function render() {
+    $('#month-label').textContent = monthLabel(month);
+    renderHome(); renderBudget(); renderGoals(); renderSettings();
+    $('#mi-save-li').hidden = !state.goals.length;
+  }
+
+  function entryLabel(e) {
+    if (typeOf(e) === 'saving') { const g = goalById(e.goalId); return 'Goal: ' + (g ? g.name : 'deleted goal'); }
+    return e.category;
+  }
+  function filterKey(e) { return typeOf(e) === 'saving' ? 'saving' : typeOf(e) + ':' + e.category; }
+
+  function renderHome() {
+    const { inM, income, spent, saved } = monthStats(month);
+    const left = income - spent - saved;
+    $('#s-income').textContent = money(income);
+    $('#s-spent').textContent = money(spent);
+    $('#s-saved').textContent = money(saved);
+    $('#s-left').textContent = money(left);
+    $('#s-left').classList.toggle('neg', left < 0);
+
+    // Filter options come from every category ever used
+    const f = $('#filter'), cur = f.value;
+    const keys = new Map();
+    entries.forEach(e => keys.set(filterKey(e), typeOf(e) === 'saving' ? 'Savings goals' : e.category + (typeOf(e) === 'income' ? ' (income)' : '')));
+    const opts = [...keys].sort((a, b) => a[1].localeCompare(b[1]));
+    f.innerHTML = '<option value="">All categories</option>' + opts.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
+    f.value = keys.has(cur) ? cur : '';
+
+    const shown = inM.filter(e => !f.value || filterKey(e) === f.value)
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
+    const fl = $('#filtered-line');
+    fl.hidden = !f.value;
+    if (f.value) fl.textContent = `${keys.get(f.value)}: ${money(sum(shown))} across ${shown.length} ${shown.length === 1 ? 'entry' : 'entries'}`;
+
+    $('#rows').innerHTML = shown.length ? shown.map(e => {
+      const t = typeOf(e);
+      const d = parseDate(e.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      const sign = t === 'income' ? '+' : t === 'saving' ? '→ ' : '';
+      return `<li class="item"><div class="main"><span class="pill ${t}">${esc(entryLabel(e))}</span><div class="sub">${d}</div></div>
+        <div class="amt ${t}">${sign}${money(e.cents)}</div><button class="del" data-id="${esc(e.id)}" aria-label="Delete entry">✕</button></li>`;
+    }).join('') : `<li class="empty">${f.value ? 'Nothing in this category' : 'Nothing logged'} for ${esc(monthLabel(month))}.<br>Tap + to add an expense, or hold it for more.</li>`;
+  }
+
+  $('#filter').onchange = renderHome;
+  $('#rows').addEventListener('click', ev => {
+    const b = ev.target.closest('.del'); if (!b) return;
+    const i = entries.findIndex(e => e.id === b.dataset.id); if (i < 0) return;
+    const [removed] = entries.splice(i, 1);
+    save(); render();
+    toast(`Deleted ${money(removed.cents)} ${entryLabel(removed)}`, 'Undo', () => { entries.push(removed); save(); render(); });
+  });
+
+  function renderBudget() {
+    const { inM, income } = monthStats(month);
+    const spentBy = {};
+    inM.filter(e => typeOf(e) === 'expense').forEach(e => spentBy[e.category] = (spentBy[e.category] || 0) + e.cents);
+    const names = Object.keys(state.budgets).sort((a, b) => a.localeCompare(b));
+    const total = names.reduce((s, c) => s + state.budgets[c], 0);
+    const spentIn = names.reduce((s, c) => s + (spentBy[c] || 0), 0);
+    $('#b-total').textContent = money(total);
+    $('#b-spent').textContent = money(spentIn);
+    $('#b-left').textContent = money(total - spentIn);
+    $('#b-left').classList.toggle('neg', total - spentIn < 0);
+    $('#b-income').textContent = money(income);
+    setBar($('#b-bar'), total ? spentIn / total : 0);
+    $('#b-note').textContent = !total ? 'Set a monthly limit for the categories you want to keep an eye on.'
+      : income && total > income ? `Your budgets add up to ${money(total - income)} more than this month's income.`
+      : income ? `${money(income - total)} of this month's income isn't assigned to a budget.` : '';
+
+    $('#budget-list').innerHTML = names.length ? names.map(c => {
+      const lim = state.budgets[c], sp = spentBy[c] || 0, r = lim ? sp / lim : 0;
+      const tail = sp > lim ? `<span class="neg">${money(sp - lim)} over</span>` : `${money(lim - sp)} left`;
+      return `<button class="budget-row" data-cat="${esc(c)}"><div class="row-between"><b>${esc(c)}</b><span class="amt">${money(sp)} <span class="muted">/ ${money(lim)}</span></span></div>
+        <div class="bar ${r >= 1 ? 'over' : r >= .8 ? 'warn' : ''}"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></div>
+        <div class="small muted" style="margin-top:4px">${tail}</div></button>`;
+    }).join('') : '<div class="empty">No budgets yet.</div>';
+
+    const unb = Object.keys(spentBy).filter(c => !(c in state.budgets)).sort();
+    $('#unbudgeted').innerHTML = unb.length ? `<h2>Spending without a budget</h2><div class="list">${unb.map(c =>
+      `<button class="budget-row" data-cat="${esc(c)}" data-new="1"><div class="row-between"><span>${esc(c)}</span><span class="amt">${money(spentBy[c])}</span></div><div class="small" style="color:var(--accent)">Set a budget</div></button>`).join('')}</div>` : '';
+  }
+  function setBar(el, r) { el.className = 'bar' + (r >= 1 ? ' over' : r >= .8 ? ' warn' : ''); el.firstElementChild.style.width = Math.min(100, r * 100).toFixed(1) + '%'; }
+  $('#v-budget').addEventListener('click', ev => { const b = ev.target.closest('.budget-row'); if (b) openBudget(b.dataset.cat); });
+  $('#add-budget').onclick = () => openBudget();
+
+  function renderGoals() {
+    let savedAll = 0, leftAll = 0;
+    $('#goal-list').innerHTML = state.goals.length ? state.goals.map(g => {
+      const saved = goalSaved(g.id), r = g.targetCents ? saved / g.targetCents : 0, left = Math.max(0, g.targetCents - saved);
+      savedAll += saved; leftAll += left;
+      let plan = '';
+      if (r >= 1) plan = 'Goal reached. Nice work.';
+      else if (g.date) {
+        const now = new Date(), due = parseDate(g.date);
+        const months = (due.getFullYear() - now.getFullYear()) * 12 + due.getMonth() - now.getMonth();
+        plan = due < parseDate(today()) ? `Target date passed (${due.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })})`
+          : `By ${due.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}: save about ${money(Math.ceil(left / Math.max(1, months)))} a month`;
+      } else plan = `${money(left)} to go`;
+      return `<div class="card goal ${r >= 1 ? 'done' : ''}"><div class="row-between"><h3>${esc(g.name)}</h3><span class="amt">${Math.floor(r * 100)}%</span></div>
+        <div class="nums"><b class="v-save">${money(saved)}</b> <span class="muted">of ${money(g.targetCents)}</span></div>
+        <div class="bar goal"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></div>
+        <div class="small muted" style="margin-top:6px">${plan}</div>
+        <div class="actions"><button class="primary" data-add="${esc(g.id)}">Add money</button><button data-edit="${esc(g.id)}">Edit</button></div></div>`;
+    }).join('') : '<div class="card empty">No goals yet. Create one, then add money to it whenever you save. Saved money counts against what\'s left over each month.</div>';
+    $('#g-saved').textContent = money(savedAll);
+    $('#g-left').textContent = money(leftAll);
+  }
+  $('#goal-list').addEventListener('click', ev => {
+    const a = ev.target.closest('[data-add]'), e = ev.target.closest('[data-edit]');
+    if (a) openContribute(a.dataset.add); else if (e) openGoal(e.dataset.edit);
+  });
+  $('#add-goal').onclick = () => openGoal();
+
+  // ---------- Sheets (bottom dialogs) ----------
+  const sheet = $('#sheet'), form = $('#sheet-form');
+  let onSubmit = null;
+  function openSheet(html, submit, after) {
+    form.innerHTML = html + '<p class="error" role="alert"></p>';
+    onSubmit = submit;
+    closeMenu();
+    if (!sheet.open) sheet.showModal();
+    after && after();
+    const first = form.querySelector('[autofocus]'); if (first) setTimeout(() => first.focus(), 50);
+  }
+  form.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const err = onSubmit && onSubmit(new FormData(form));
+    if (err) form.querySelector('.error').textContent = err; else sheet.close();
+  });
+  form.addEventListener('click', ev => { if (ev.target.closest('[data-close]')) sheet.close(); });
+  sheet.addEventListener('click', ev => { if (ev.target === sheet) sheet.close(); });
+  const actions = (label, extra = '') => `<div class="actions">${extra}<button type="button" data-close>Cancel</button><button class="primary" type="submit">${label}</button></div>`;
+  const datalist = list => `<datalist id="dl">${list.map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+
+  function openEntry(type) {
+    const html = `<h3 id="e-title"></h3>
+      <div class="seg" role="radiogroup" aria-label="Type">
+        <label><input type="radio" name="type" value="expense" ${type === 'expense' ? 'checked' : ''}><span>Expense</span></label>
+        <label><input type="radio" name="type" value="income" ${type === 'income' ? 'checked' : ''}><span>Paycheck / income</span></label>
+      </div>
+      <label>Amount<input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" autofocus></label>
+      <label><span id="e-cat-label"></span><input name="category" list="dl" autocomplete="off"></label><span id="e-dl"></span>
+      <label>Date<input name="date" type="date" value="${today()}"></label>
+      ${actions('Add')}`;
+    openSheet(html, fd => {
+      const t = fd.get('type'), cents = toCents(fd.get('amount')), cat = String(fd.get('category') || '').trim(), date = fd.get('date');
+      if (!cents) return 'Enter an amount greater than 0.';
+      if (!cat) return t === 'income' ? 'Enter where the money came from.' : 'Enter a category.';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Pick a date.';
+      const e = { id: uid(), type: t, cents, category: matchCat(t, cat), date, createdAt: Date.now() };
+      entries.push(e); save();
+      month = date.slice(0, 7);
+      if (currentView() !== 'home' && currentView() !== 'budget') location.hash = 'home';
+      render();
+      toast(`${t === 'income' ? 'Added income' : 'Added expense'}: ${money(cents)} ${e.category}`);
+      if (t === 'expense') checkBudget(e.category, month);
+    }, () => {
+      const setType = t => {
+        $('#e-title').textContent = t === 'income' ? 'Add paycheck' : 'Add expense';
+        $('#e-cat-label').textContent = t === 'income' ? 'Source' : 'Category';
+        const c = form.elements.category;
+        c.placeholder = t === 'income' ? 'e.g. Paycheck' : 'e.g. Groceries';
+        if (t === 'income' && !c.value) c.value = 'Paycheck';
+        else if (t === 'expense' && c.value === 'Paycheck') c.value = '';
+        $('#e-dl').innerHTML = datalist(cats(t));
+      };
+      form.querySelectorAll('input[name=type]').forEach(r => r.onchange = () => setType(r.value));
+      setType(type);
+    });
+  }
+
+  function openBudget(cat) {
+    const exists = cat && cat in state.budgets;
+    openSheet(`<h3>${exists ? 'Edit budget' : 'Set a monthly budget'}</h3>
+      <label>Category<input name="category" list="dl" autocomplete="off" placeholder="e.g. Groceries" value="${esc(cat || '')}" ${cat ? '' : 'autofocus'}></label>${datalist(cats('expense'))}
+      <label>Monthly limit<input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${exists ? (state.budgets[cat] / 100).toFixed(2) : ''}" ${cat ? 'autofocus' : ''}></label>
+      ${actions(exists ? 'Save' : 'Set budget', exists ? '<button type="button" class="danger" id="b-del">Remove</button>' : '')}`,
+      fd => {
+        const c = String(fd.get('category') || '').trim(), cents = toCents(fd.get('amount'));
+        if (!c) return 'Enter a category.';
+        if (!cents) return 'Enter a limit greater than 0.';
+        const name = matchCat('expense', c);
+        if (exists && name !== cat) delete state.budgets[cat];
+        state.budgets[name] = cents; save();
+        if (currentView() !== 'budget') location.hash = 'budget'; else render();
+        checkBudget(name, month);
+      },
+      () => { const d = $('#b-del'); if (d) d.onclick = () => { delete state.budgets[cat]; save(); sheet.close(); render(); toast(`Removed the ${cat} budget`); }; });
+  }
+
+  function openGoal(id) {
+    const g = id && goalById(id);
+    openSheet(`<h3>${g ? 'Edit goal' : 'New savings goal'}</h3>
+      <label>Name<input name="name" autocomplete="off" placeholder="e.g. Emergency fund" value="${esc(g ? g.name : '')}" autofocus></label>
+      <label>Target amount<input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${g ? (g.targetCents / 100).toFixed(2) : ''}"></label>
+      <label>Target date (optional)<input name="date" type="date" value="${g && g.date ? g.date : ''}"></label>
+      ${actions(g ? 'Save' : 'Create goal', g ? '<button type="button" class="danger" id="g-del">Delete</button>' : '')}`,
+      fd => {
+        const name = String(fd.get('name') || '').trim(), cents = toCents(fd.get('amount')), date = fd.get('date') || '';
+        if (!name) return 'Give the goal a name.';
+        if (!cents) return 'Enter a target greater than 0.';
+        if (g) Object.assign(g, { name, targetCents: cents, date });
+        else state.goals.push({ id: uid(), name, targetCents: cents, date, createdAt: Date.now() });
+        save();
+        if (currentView() !== 'goals') location.hash = 'goals'; else render();
+        if (g) checkGoal(g.id);
+      },
+      () => {
+        const d = $('#g-del');
+        if (d) d.onclick = () => {
+          const n = entries.filter(e => e.goalId === id).length;
+          openSheet(`<h3>Delete “${esc(g.name)}”?</h3><p>${n ? `Its ${n} deposit${n === 1 ? '' : 's'} (${money(goalSaved(id))}) will be removed from your history too, so that money counts as left over again.` : 'This goal has no deposits.'}</p>
+            ${actions('Delete goal')}`, () => {
+            state.goals = state.goals.filter(x => x.id !== id); entries = entries.filter(e => e.goalId !== id); save(); render(); toast('Goal deleted');
+          });
+          form.querySelector('.primary').classList.add('danger');
+        };
+      });
+  }
+
+  function openContribute(goalId) {
+    if (!state.goals.length) return openGoal();
+    openSheet(`<h3>Add money to a goal</h3>
+      <label>Goal<select name="goal">${state.goals.map(g => `<option value="${esc(g.id)}" ${g.id === goalId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
+      <label>Amount<input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" autofocus></label>
+      <label>Date<input name="date" type="date" value="${today()}"></label>
+      ${actions('Add to goal')}`,
+      fd => {
+        const g = goalById(fd.get('goal')), cents = toCents(fd.get('amount')), date = fd.get('date');
+        if (!g) return 'Pick a goal.';
+        if (!cents) return 'Enter an amount greater than 0.';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Pick a date.';
+        entries.push({ id: uid(), type: 'saving', goalId: g.id, cents, category: 'Savings', date, createdAt: Date.now() });
+        save();
+        if (currentView() !== 'goals') location.hash = 'goals'; else render();
+        toast(`Saved ${money(cents)} toward ${g.name}`);
+        checkGoal(g.id);
+      });
+  }
+
+  // ---------- Floating button: tap = expense, press and hold = menu ----------
+  const fab = $('#fab'), menu = $('#menu');
+  let holdTimer = null, longPress = false, menuOpen = false, hot = null;
+  function openMenu() {
+    if (menuOpen) return;
+    menuOpen = true; menu.hidden = false; $('#toast').hidden = true; fab.classList.add('open');
+    fab.setAttribute('aria-expanded', 'true'); fab.setAttribute('aria-label', 'Close menu');
+    if (navigator.vibrate) navigator.vibrate(12);
+  }
+  function closeMenu() {
+    if (!menuOpen) return;
+    menuOpen = false; menu.hidden = true; fab.classList.remove('open');
+    fab.setAttribute('aria-expanded', 'false'); fab.setAttribute('aria-label', 'Add expense. Press and hold for more options');
+    setHot(null);
+  }
+  function setHot(el) { if (hot) hot.classList.remove('hot'); hot = el; if (hot) hot.classList.add('hot'); }
+  function runAct(act) {
+    if (!menuOpen) return;
+    closeMenu();
+    if (act === 'expense' || act === 'income') openEntry(act);
+    else if (act === 'budget') { location.hash = 'budget'; openBudget(); }
+    else if (act === 'goal') { location.hash = 'goals'; openGoal(); }
+    else if (act === 'save') { location.hash = 'goals'; openContribute(); }
+  }
+  const itemAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest('.mi'); };
+
+  fab.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); // stop iOS text-selection / magnifier on hold
+  fab.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(); });
+  fab.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    longPress = false;
+    if (menuOpen) return;
+    fab.classList.add('pressing');
+    holdTimer = setTimeout(() => { longPress = true; fab.classList.remove('pressing'); openMenu(); }, 450);
+  });
+  fab.addEventListener('pointermove', e => { if (longPress && menuOpen) setHot(itemAt(e.clientX, e.clientY)); }); // slide finger onto an option
+  fab.addEventListener('pointerup', e => {
+    clearTimeout(holdTimer); fab.classList.remove('pressing');
+    if (longPress) { const it = itemAt(e.clientX, e.clientY); if (it) runAct(it.dataset.act); setHot(null); return; }
+    if (menuOpen) closeMenu(); else openEntry('expense');
+  });
+  fab.addEventListener('pointercancel', () => { clearTimeout(holdTimer); fab.classList.remove('pressing'); });
+  fab.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !longPress) { clearTimeout(holdTimer); fab.classList.remove('pressing'); } });
+  fab.addEventListener('click', e => { if (e.detail === 0) { if (menuOpen) closeMenu(); else openEntry('expense'); } }); // keyboard Enter/Space
+  fab.addEventListener('keydown', e => { if ((e.key === 'ArrowUp' || (e.shiftKey && e.key === 'F10'))) { e.preventDefault(); openMenu(); menu.querySelector('[data-act=expense]').focus(); } });
+  menu.addEventListener('click', e => { const it = e.target.closest('.mi'); if (it) runAct(it.dataset.act); else closeMenu(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen) { closeMenu(); fab.focus(); } });
+
+  // ---------- Toast ----------
+  let toastTimer;
+  function toast(msg, actLabel, act) {
+    const t = $('#toast'), b = $('#toast-act');
+    $('#toast-msg').textContent = msg;
+    b.hidden = !actLabel;
+    if (actLabel) { b.textContent = actLabel; b.onclick = () => { t.hidden = true; act(); }; }
+    t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, actLabel ? 6000 : 3500);
+  }
+
+  // ---------- Notifications ----------
+  const canNotify = () => 'Notification' in window;
+  async function notify(title, body, tag) {
+    toast(`${title}: ${body}`);
+    if (!S.notify || !canNotify() || Notification.permission !== 'granted') return;
+    try {
+      const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.showNotification(title, { body, tag, icon: 'icon-192.png', badge: 'icon-192.png' });
+      else new Notification(title, { body, tag, icon: 'icon-192.png' });
+    } catch { /* toast already shown */ }
+  }
+  function fireOnce(key) { if (S.fired[key]) return false; S.fired[key] = 1; save(); return true; }
+
+  function checkBudget(cat, m) {
+    const lim = state.budgets[cat]; if (!lim || !S.budgetAlerts) return;
+    const sp = sum(entries.filter(e => typeOf(e) === 'expense' && e.category === cat && e.date.startsWith(m)));
+    if (sp >= lim) { S.fired[`b|${m}|${cat}|80`] = 1; if (fireOnce(`b|${m}|${cat}|100`)) notify(`Over budget: ${cat}`, `${money(sp)} spent of ${money(lim)} for ${monthLabel(m)}.`, 'b-' + cat); }
+    else if (sp >= lim * .8 && fireOnce(`b|${m}|${cat}|80`)) notify(`${cat} is at ${Math.floor(sp / lim * 100)}%`, `${money(lim - sp)} left of your ${money(lim)} budget for ${monthLabel(m)}.`, 'b-' + cat);
+  }
+  function checkGoal(id) {
+    const g = goalById(id); if (!g || !S.goalAlerts) return;
+    const s = goalSaved(id);
+    if (s >= g.targetCents) { S.fired[`g|${id}|50`] = 1; if (fireOnce(`g|${id}|100`)) notify(`Goal reached: ${g.name}`, `You saved ${money(s)}.`, 'g-' + id); }
+    else if (s >= g.targetCents / 2 && fireOnce(`g|${id}|50`)) notify(`Halfway to ${g.name}`, `${money(s)} saved, ${money(g.targetCents - s)} to go.`, 'g-' + id);
+  }
+  function checkReminder() {
+    if (!S.remind || !entries.length || S.lastRemind === today()) return;
+    const last = Math.max(...entries.map(e => e.createdAt || parseDate(e.date).getTime()));
+    const days = Math.floor((Date.now() - last) / 864e5);
+    if (days >= 3) { S.lastRemind = today(); save(); notify('Time for a check-in', `Nothing logged in ${days} days. Add any spending since then.`, 'remind'); }
+  }
+
+  $('#n-enable').onclick = async () => {
+    if (S.notify && canNotify() && Notification.permission === 'granted') { S.notify = false; save(); return renderSettings(); }
+    if (!canNotify()) return toast(isIOS && !isStandalone() ? 'Add this app to your Home Screen first, then open it from there.' : 'This browser does not support notifications.');
+    const p = await Notification.requestPermission();
+    S.notify = p === 'granted'; save(); renderSettings();
+    if (S.notify) notify('Notifications are on', 'You\'ll get budget and goal alerts here.', 'test');
+  };
+  $('#n-test').onclick = () => notify('Test notification', 'Budget alerts will look like this.', 'test');
+  [['#opt-budget', 'budgetAlerts'], ['#opt-goal', 'goalAlerts'], ['#opt-remind', 'remind']].forEach(([sel, k]) => $(sel).onchange = e => { S[k] = e.target.checked; save(); });
+
+  let persisted = null;
+  function renderSettings() {
+    const st = $('#n-status'), en = $('#n-enable');
+    const perm = canNotify() ? Notification.permission : 'unsupported';
+    $('#n-test').hidden = !(S.notify && perm === 'granted');
+    en.hidden = perm === 'denied';
+    if (perm === 'unsupported') {
+      st.textContent = isIOS && !isStandalone() ? 'On iPhone, notifications work only after you add this app to your Home Screen (iOS 16.4 or later) and open it from there.' : 'This browser does not support notifications. Alerts will show inside the app instead.';
+      en.textContent = 'Turn on notifications';
+    } else if (perm === 'denied') {
+      st.textContent = 'Notifications are blocked. Allow them in your device Settings under Notifications, then reopen the app.';
+    } else if (S.notify && perm === 'granted') {
+      st.textContent = 'On. You\'ll be alerted when a budget hits 80% or 100%, at goal milestones, and when you haven\'t logged anything for a few days. ';
+      en.textContent = 'Turn off'; en.classList.remove('primary');
+    } else {
+      st.textContent = 'Off. Alerts still appear inside the app.';
+      en.textContent = 'Turn on notifications'; en.classList.add('primary');
+    }
+    $('#opt-budget').checked = S.budgetAlerts; $('#opt-goal').checked = S.goalAlerts; $('#opt-remind').checked = S.remind;
+    $('#storage-status').textContent = persisted === true ? 'Storage is marked as persistent, so the browser won\'t clear it to free space.'
+      : isIOS && !isStandalone() ? 'In a Safari tab, Safari can clear site data after 7 days without a visit. Add the app to your Home Screen to avoid that, and export a backup now and then.'
+      : 'Export a backup now and then to keep a copy off this device.';
+    $('#install-state').textContent = isStandalone() ? 'Installed: you\'re running the Home Screen app.' : '';
+  }
+
+  // ---------- Backup ----------
+  $('#export').onclick = () => {
+    const blob = new Blob([JSON.stringify({ app: 'budget-tracker', version: 1, exported: new Date().toISOString(), entries, budgets: state.budgets, goals: state.goals }, null, 2)], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `budget-backup-${today()}.json` });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  $('#import-btn').onclick = () => $('#import').click();
+  $('#import').onchange = async e => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    let data; try { data = JSON.parse(await file.text()); } catch { return toast('That file isn\'t a valid backup.'); }
+    if (!data || !Array.isArray(data.entries)) return toast('That file isn\'t a valid backup.');
+    const inc = data.entries.filter(validEntry);
+    openSheet(`<h3>Replace your data?</h3><p>The backup has ${inc.length} entries, ${Object.keys(data.budgets || {}).length} budgets and ${(data.goals || []).length} goals. It will replace everything currently in the app.</p>${actions('Replace')}`, () => {
+      entries = inc; state.budgets = data.budgets && typeof data.budgets === 'object' ? data.budgets : {};
+      state.goals = Array.isArray(data.goals) ? data.goals.filter(g => g && g.id && g.name && Number.isInteger(g.targetCents)) : [];
+      save(); render(); toast('Backup restored');
+    });
+  };
+
+  // ---------- Install banner ----------
+  function renderBanner() {
+    const show = !isStandalone() && !S.installDismissed;
+    $('#install-banner').hidden = !show;
+    if (show) $('#install-text').textContent = isIOS
+      ? 'Install it: tap Share, then Add to Home Screen. That keeps your data safe and turns on notifications.'
+      : 'Install it from your browser menu (Install app / Add to Home Screen) to use it like an app with notifications.';
+  }
+  $('#install-dismiss').onclick = () => { S.installDismissed = true; save(); renderBanner(); };
+
+  // Keep open tabs in sync
+  addEventListener('storage', e => {
+    if (e.key === KEY || e.key === KEY2) {
+      entries = (read(KEY, []) || []).filter(validEntry);
+      const s = read(KEY2, {}) || {};
+      state.budgets = s.budgets || {}; state.goals = s.goals || []; Object.assign(S, s.settings || {});
+      render();
+    }
+  });
+
+  // ---------- Start ----------
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { persisted = p; renderSettings(); }).catch(() => {});
+  renderBanner();
+  route();
+  checkReminder();
+  if (!S.hintShown) { S.hintShown = true; save(); setTimeout(() => toast('Tip: hold the + button for paycheck, budget and goal options.'), 800); }
+}
+</script>
+</body>
+</html>
